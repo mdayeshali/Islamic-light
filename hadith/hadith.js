@@ -1,54 +1,47 @@
-const API_BASE="https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/";
-const API=API_BASE+"editions/";
+const API="https://cdn.jsdelivr.net/gh/kafelanetwork/hadith-api@main/";
 const SITE_URL="https://islamiclight.in/hadith/hadith.html";
 
 const BOOKS={
 bukhari:{
 name:"সহিহ বুখারী",
 short:"Sahih Bukhari",
-infoKey:"bukhari",
-bnEdition:"ben-bukhari",
-arEdition:"ara-bukhari",
+path:"Bukhari",
+meta:"Bukhari/Meta/bukhari.json",
 chapters:97
 },
 muslim:{
 name:"সহিহ মুসলিম",
 short:"Sahih Muslim",
-infoKey:"muslim",
-bnEdition:"ben-muslim",
-arEdition:"ara-muslim",
+path:"Muslim",
+meta:"Muslim/Meta/muslim.json",
 chapters:56
 },
 tirmidhi:{
 name:"জামে' আত-তিরমিযী",
 short:"Sunan At-Tirmidhi",
-infoKey:"tirmidhi",
-bnEdition:"ben-tirmidhi",
-arEdition:"ara-tirmidhi",
+path:"At-tirmizi",
+meta:"At-tirmizi/Meta/at-tirmizi.json",
 chapters:46
 },
 nasai:{
 name:"সুনানে নাসায়ী",
 short:"Sunan An-Nasa'i",
-infoKey:"nasai",
-bnEdition:"ben-nasai",
-arEdition:"ara-nasai",
+path:"Al-Nasai",
+meta:"Al-Nasai/Meta/nasa'i.json",
 chapters:50
 },
 abudawud:{
 name:"সুনানে আবু দাউদ",
 short:"Sunan Abu Dawood",
-infoKey:"abudawud",
-bnEdition:"ben-abudawud",
-arEdition:"ara-abudawud",
+path:"AbuDaud",
+meta:"AbuDaud/Meta/abudaud.json",
 chapters:43
 },
 ibnmajah:{
 name:"সুনানে ইবনে মাজাহ",
 short:"Sunan Ibn Majah",
-infoKey:"ibnmajah",
-bnEdition:"ben-ibnmajah",
-arEdition:"ara-ibnmajah",
+path:"Ibne-Mazah",
+meta:"Ibne-Mazah/Meta/ibnemajah.json",
 chapters:37
 }
 };
@@ -58,8 +51,7 @@ view:"books",
 bookKey:null,
 book:null,
 chapter:null,
-meta:null,
-metaCache:{}
+meta:null
 };
 
 const booksView=document.getElementById("booksView");
@@ -103,12 +95,6 @@ return String(value)
 function banglaToEnglishDigits(str=""){
 const banglaDigits={'০':'0','১':'1','২':'2','৩':'3','৪':'4','৫':'5','৬':'6','৭':'7','৮':'8','৯':'9'};
 return String(str).replace(/[০-৯]/g,match=>banglaDigits[match]);
-}
-
-function formatGrades(grades=[]){
-if(!Array.isArray(grades)||!grades.length)return "";
-const uniqueGrades=[...new Set(grades.map(g=>g.grade?.trim()).filter(Boolean))];
-return uniqueGrades.join(", ");
 }
 
 async function getJSON(url){
@@ -182,62 +168,23 @@ booksGrid.appendChild(card);
 });
 }
 
-function parseMetadataSections(sections,sectionDetails){
-if(!sections||typeof sections!=="object")return null;
-const formattedMeta={};
-Object.entries(sections).forEach(([num,title])=>{
-const detail=sectionDetails?.[num];
-if(num==="0"&&(!detail||!detail.hadithnumber_first))return;
-const cleanTitle=num==="0"&&!title?"ভূমিকা (মুকাদ্দিমা)":(title||`অধ্যায় ${num}`);
-let range="";
-if(detail&&detail.hadithnumber_first&&detail.hadithnumber_last){
-range=`${detail.hadithnumber_first} - ${detail.hadithnumber_last}`;
-}
-formattedMeta[num]={
-title:cleanTitle,
-hadis_range:range
-};
-});
-return Object.keys(formattedMeta).length>0?formattedMeta:null;
-}
-
 async function loadMeta(book){
-if(state.metaCache[book.bnEdition]){
-return state.metaCache[book.bnEdition];
-}
 try{
-// ১ম চেষ্টা: বাংলা এডিশনের নিজস্ব মেটাডেটা থেকে বাংলা অধ্যায় লোড
-const bnData=await getJSON(`${API}${book.bnEdition}.min.json`).catch(()=>getJSON(`${API}${book.bnEdition}.json`));
-const bnMeta=parseMetadataSections(bnData?.metadata?.sections,bnData?.metadata?.section_details);
-if(bnMeta){
-state.metaCache[book.bnEdition]=bnMeta;
-return bnMeta;
+const meta=await getJSON(API+book.meta);
+if(meta&&typeof meta==="object"&&Object.keys(meta).length){
+return meta;
 }
-}catch(e){
-console.warn("Bangla edition meta fallback:",e);
-}
-try{
-// ২য় চেষ্টা: info.json থেকে অধ্যায় লোড
-const infoData=await getJSON(`${API_BASE}info.json`);
-const bookInfo=infoData?.[book.infoKey]?.metadata;
-const fallbackMeta=parseMetadataSections(bookInfo?.sections,bookInfo?.section_details);
-if(fallbackMeta){
-state.metaCache[book.bnEdition]=fallbackMeta;
-return fallbackMeta;
-}
+throw new Error("Invalid metadata");
 }catch(error){
 console.warn("Meta unavailable:",error);
-}
 return null;
+}
 }
 
 function createFallbackChapters(book){
 const result={};
-for(let i=0;i<=book.chapters;i++){
-result[String(i)]={
-title:i===0?"ভূমিকা (মুকাদ্দিমা)":`অধ্যায় ${i}`,
-hadis_range:""
-};
+for(let i=1;i<=book.chapters;i++){
+result[String(i)]={title:`অধ্যায় ${i}`,hadis_range:""};
 }
 return result;
 }
@@ -283,28 +230,6 @@ chaptersGrid.appendChild(card);
 });
 }
 
-function mergeHadithEditions(bnData,arData){
-const bnList=Array.isArray(bnData?.hadiths)?bnData.hadiths:[];
-const arList=Array.isArray(arData?.hadiths)?arData.hadiths:[];
-const arabicMap=new Map();
-arList.forEach(item=>{
-if(item&&item.hadithnumber!==undefined){
-arabicMap.set(String(item.hadithnumber),item.text||"");
-}
-});
-return bnList.map(bnItem=>{
-const numKey=String(bnItem.hadithnumber);
-return{
-hadith_id:bnItem.hadithnumber,
-arabic:arabicMap.get(numKey)||"",
-bangla:bnItem.text||"",
-grade:formatGrades(bnItem.grades),
-narrator:"",
-note:""
-};
-});
-}
-
 async function loadHadiths(bookKey,chapterNumber,title,range,pushURL=false){
 const book=BOOKS[bookKey];
 if(!book)return;
@@ -319,13 +244,9 @@ showStatus("হাদিস লোড হচ্ছে...",true);
 if(pushURL)updateURL({book:bookKey,chapter:chapterNumber});
 
 try{
-const bnUrl=`${API}${book.bnEdition}/sections/${chapterNumber}.json`;
-const arUrl=`${API}${book.arEdition}/sections/${chapterNumber}.json`;
-const [bnData,arData]=await Promise.all([
-getJSON(bnUrl),
-getJSON(arUrl).catch(()=>null)
-]);
-const hadiths=mergeHadithEditions(bnData,arData);
+const url=`${API}${book.path}/Chapter/${chapterNumber}.json`;
+const data=await getJSON(url);
+const hadiths=extractHadiths(data);
 if(!hadiths.length)throw new Error("No hadith");
 renderHadiths(hadiths);
 showStatus("");
@@ -333,6 +254,21 @@ showStatus("");
 console.error("Chapter API Error:",error);
 showStatus("এই অধ্যায়ের হাদিস লোড করা সম্ভব হচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
 }
+}
+
+function extractHadiths(data){
+if(Array.isArray(data))return data;
+if(Array.isArray(data.hadiths))return data.hadiths;
+if(data.hadith)return [data.hadith];
+if(data.data&&Array.isArray(data.data))return data.data;
+if(data.data&&data.data.hadith)return [data.data.hadith];
+return[];
+}
+
+function normalizeHadith(item){
+if(item.hadith)return item.hadith;
+if(item.data&&item.data.hadith)return item.data.hadith;
+return item;
 }
 
 function createShareText(hadith,id){
@@ -363,13 +299,6 @@ text+=createHadithUrl(state.bookKey,id);
 return text.trim();
 }
 
-function extractSortParts(rawId,fallbackIndex){
-const cleanStr=banglaToEnglishDigits(String(rawId)).trim();
-const matches=cleanStr.match(/\d+/g);
-if(!matches||!matches.length)return[fallbackIndex+1,-1];
-return matches.map(n=>parseInt(n,10));
-}
-
 function renderHadiths(items){
 hadithList.innerHTML="";
 if(!items||!items.length){
@@ -377,23 +306,25 @@ emptyState.hidden=false;
 return;
 }
 
-const processedHadiths=items.map((hadith,index)=>{
+const processedHadiths=items.map((item,index)=>{
+const hadith=normalizeHadith(item);
 const rawId=hadith.hadith_id??hadith.id??(index+1);
+const cleanStr=banglaToEnglishDigits(String(rawId)).trim();
+const parts=cleanStr.split(".");
+const mainNum=parseInt(parts[0],10)||0;
+const subNum=parts[1]!==undefined?(parseInt(parts[1],10)||0):-1;
 return{
 raw:hadith,
 id:rawId,
-sortParts:extractSortParts(rawId,index),
+mainNum:mainNum,
+subNum:subNum,
 originalIndex:index
 };
 });
 
 processedHadiths.sort((a,b)=>{
-const len=Math.max(a.sortParts.length,b.sortParts.length);
-for(let i=0;i<len;i++){
-const numA=a.sortParts[i]!==undefined?a.sortParts[i]:-1;
-const numB=b.sortParts[i]!==undefined?b.sortParts[i]:-1;
-if(numA!==numB)return numA-numB;
-}
+if(a.mainNum!==b.mainNum)return a.mainNum-b.mainNum;
+if(a.subNum!==b.subNum)return a.subNum-b.subNum;
 return a.originalIndex-b.originalIndex;
 });
 
@@ -473,29 +404,6 @@ document.body.removeChild(textarea);
 if(!success)throw new Error("Copy failed");
 }
 
-async function fetchSingleHadith(book,id){
-const bnUrl=`${API}${book.bnEdition}/${id}.json`;
-const arUrl=`${API}${book.arEdition}/${id}.json`;
-const [bnData,arData]=await Promise.all([
-getJSON(bnUrl),
-getJSON(arUrl).catch(()=>null)
-]);
-const bnItem=Array.isArray(bnData?.hadiths)?bnData.hadiths[0]:null;
-const arItem=Array.isArray(arData?.hadiths)?arData.hadiths[0]:null;
-if(!bnItem)throw new Error("Hadith not found");
-return{
-hadith:{
-hadith_id:bnItem.hadithnumber||id,
-arabic:arItem?.text||"",
-bangla:bnItem.text||"",
-grade:formatGrades(bnItem.grades),
-narrator:"",
-note:""
-},
-sectionNumber:bnItem.reference?.book
-};
-}
-
 async function searchHadith(){
 const rawValue=searchInput.value.trim();
 if(!rawValue){
@@ -518,18 +426,20 @@ showStatus("হাদিস খোঁজা হচ্ছে...",true);
 updateURL({book:state.bookKey,id:id});
 
 try{
-const {hadith,sectionNumber}=await fetchSingleHadith(state.book,id);
-if(sectionNumber!==undefined&&state.meta?.[sectionNumber]){
-const chapterData=state.meta[sectionNumber];
-state.chapter={number:String(sectionNumber),title:chapterData.title,range:chapterData.hadis_range};
+const url=`${API}${state.book.path}/hadith/${id}.json`;
+const data=await getJSON(url);
+const hadith=data.hadith||(data.data&&data.data.hadith)||data;
+if(!hadith||(!hadith.hadith_id&&!hadith.id))throw new Error("Hadith not found");
+
+const chapterNumber=hadith.chapter?.chapter_number;
+if(chapterNumber!==undefined){
+const chapterData=state.meta?.[chapterNumber];
+if(chapterData){
+state.chapter={number:String(chapterNumber),title:chapterData.title,range:chapterData.hadis_range};
 chapterTitle.textContent=chapterData.title;
 chapterRange.textContent=chapterData.hadis_range?`হাদিস নম্বর: ${chapterData.hadis_range}`:"";
 breadcrumb.textContent=`${state.book.name} › ${chapterData.title}`;
-}else{
-state.chapter=null;
-chapterTitle.textContent=`হাদিস ${hadith.hadith_id}`;
-chapterRange.textContent="";
-breadcrumb.textContent=`${state.book.name} › হাদিস ${hadith.hadith_id}`;
+}
 }
 renderHadiths([hadith]);
 showStatus("");
@@ -551,16 +461,20 @@ hadithList.innerHTML="";
 showStatus("হাদিস লোড হচ্ছে...",true);
 
 try{
-const {hadith,sectionNumber}=await fetchSingleHadith(book,normalizedHadithId);
-const realId=hadith.hadith_id||normalizedHadithId;
-if(sectionNumber&&state.meta&&state.meta[sectionNumber]){
-const chapter=state.meta[sectionNumber];
-state.chapter={number:String(sectionNumber),title:chapter.title,range:chapter.hadis_range};
+const url=`${API}${book.path}/hadith/${normalizedHadithId}.json`;
+const data=await getJSON(url);
+const hadith=data.hadith||(data.data&&data.data.hadith)||data;
+if(!hadith)throw new Error("Not found");
+
+const realId=hadith.hadith_id||hadith.id||normalizedHadithId;
+const chapterNumber=hadith.chapter?.chapter_number;
+if(chapterNumber&&state.meta&&state.meta[chapterNumber]){
+const chapter=state.meta[chapterNumber];
+state.chapter={number:String(chapterNumber),title:chapter.title,range:chapter.hadis_range};
 chapterTitle.textContent=chapter.title;
 chapterRange.textContent=chapter.hadis_range?`হাদিস নম্বর: ${chapter.hadis_range}`:"";
 breadcrumb.textContent=`${book.name} › ${chapter.title}`;
 }else{
-state.chapter=null;
 chapterTitle.textContent="হাদিস "+realId;
 chapterRange.textContent="";
 breadcrumb.textContent=`${book.name} › হাদিস ${realId}`;
