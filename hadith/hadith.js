@@ -1,10 +1,12 @@
-const API="https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/";
+const API_BASE="https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/";
+const API=API_BASE+"editions/";
 const SITE_URL="https://islamiclight.in/hadith/hadith.html";
 
 const BOOKS={
 bukhari:{
 name:"সহিহ বুখারী",
 short:"Sahih Bukhari",
+infoKey:"bukhari",
 bnEdition:"ben-bukhari",
 arEdition:"ara-bukhari",
 chapters:97
@@ -12,6 +14,7 @@ chapters:97
 muslim:{
 name:"সহিহ মুসলিম",
 short:"Sahih Muslim",
+infoKey:"muslim",
 bnEdition:"ben-muslim",
 arEdition:"ara-muslim",
 chapters:56
@@ -19,6 +22,7 @@ chapters:56
 tirmidhi:{
 name:"জামে' আত-তিরমিযী",
 short:"Sunan At-Tirmidhi",
+infoKey:"tirmidhi",
 bnEdition:"ben-tirmidhi",
 arEdition:"ara-tirmidhi",
 chapters:46
@@ -26,6 +30,7 @@ chapters:46
 nasai:{
 name:"সুনানে নাসায়ী",
 short:"Sunan An-Nasa'i",
+infoKey:"nasai",
 bnEdition:"ben-nasai",
 arEdition:"ara-nasai",
 chapters:50
@@ -33,6 +38,7 @@ chapters:50
 abudawud:{
 name:"সুনানে আবু দাউদ",
 short:"Sunan Abu Dawood",
+infoKey:"abudawud",
 bnEdition:"ben-abudawud",
 arEdition:"ara-abudawud",
 chapters:43
@@ -40,6 +46,7 @@ chapters:43
 ibnmajah:{
 name:"সুনানে ইবনে মাজাহ",
 short:"Sunan Ibn Majah",
+infoKey:"ibnmajah",
 bnEdition:"ben-ibnmajah",
 arEdition:"ara-ibnmajah",
 chapters:37
@@ -95,6 +102,12 @@ return String(value)
 function banglaToEnglishDigits(str=""){
 const banglaDigits={'০':'0','১':'1','২':'2','৩':'3','৪':'4','৫':'5','৬':'6','৭':'7','৮':'8','৯':'9'};
 return String(str).replace(/[০-৯]/g,match=>banglaDigits[match]);
+}
+
+function formatGrades(grades=[]){
+if(!Array.isArray(grades)||!grades.length)return "";
+const uniqueGrades=[...new Set(grades.map(g=>g.grade?.trim()).filter(Boolean))];
+return uniqueGrades.join(", ");
 }
 
 async function getJSON(url){
@@ -170,20 +183,24 @@ booksGrid.appendChild(card);
 
 async function loadMeta(book){
 try{
-const data=await getJSON(`${API}${book.bnEdition}/sections/1.json`);
-const sections=data?.metadata?.sections;
-const sectionDetails=data?.metadata?.section_details;
+// info.json থেকে সব অধ্যায়ের শিরোনাম ও রেঞ্জ সংগ্রহ
+const infoData=await getJSON(`${API_BASE}info.json`);
+const bookInfo=infoData?.[book.infoKey]?.metadata;
+const sections=bookInfo?.sections;
+const sectionDetails=bookInfo?.section_details;
+
 if(sections&&typeof sections==="object"){
 const formattedMeta={};
 Object.entries(sections).forEach(([num,title])=>{
-if(num==="0"&&!title)return;
 const detail=sectionDetails?.[num];
+if(num==="0"&&(!detail||!detail.hadithnumber_first))return;
+const cleanTitle=num==="0"&&!title?"ভূমিকা (মুকাদ্দিমা)":(title||`অধ্যায় ${num}`);
 let range="";
 if(detail&&detail.hadithnumber_first&&detail.hadithnumber_last){
 range=`${detail.hadithnumber_first} - ${detail.hadithnumber_last}`;
 }
 formattedMeta[num]={
-title:title||`অধ্যায় ${num}`,
+title:cleanTitle,
 hadis_range:range
 };
 });
@@ -198,8 +215,11 @@ return null;
 
 function createFallbackChapters(book){
 const result={};
-for(let i=1;i<=book.chapters;i++){
-result[String(i)]={title:`অধ্যায় ${i}`,hadis_range:""};
+for(let i=0;i<=book.chapters;i++){
+result[String(i)]={
+title:i===0?"ভূমিকা (মুকাদ্দিমা)":`অধ্যায় ${i}`,
+hadis_range:""
+};
 }
 return result;
 }
@@ -256,14 +276,11 @@ arabicMap.set(String(item.hadithnumber),item.text||"");
 });
 return bnList.map(bnItem=>{
 const numKey=String(bnItem.hadithnumber);
-const gradeText=Array.isArray(bnItem.grades)&&bnItem.grades.length>0
-?bnItem.grades.map(g=>g.grade).filter(Boolean).join(", ")
-:"";
 return{
 hadith_id:bnItem.hadithnumber,
 arabic:arabicMap.get(numKey)||"",
 bangla:bnItem.text||"",
-grade:gradeText,
+grade:formatGrades(bnItem.grades),
 narrator:"",
 note:""
 };
@@ -442,15 +459,12 @@ getJSON(arUrl).catch(()=>null)
 const bnItem=Array.isArray(bnData?.hadiths)?bnData.hadiths[0]:null;
 const arItem=Array.isArray(arData?.hadiths)?arData.hadiths[0]:null;
 if(!bnItem)throw new Error("Hadith not found");
-const gradeText=Array.isArray(bnItem.grades)&&bnItem.grades.length>0
-?bnItem.grades.map(g=>g.grade).filter(Boolean).join(", ")
-:"";
 return{
 hadith:{
 hadith_id:bnItem.hadithnumber||id,
 arabic:arItem?.text||"",
 bangla:bnItem.text||"",
-grade:gradeText,
+grade:formatGrades(bnItem.grades),
 narrator:"",
 note:""
 },
