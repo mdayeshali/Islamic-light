@@ -58,7 +58,8 @@ view:"books",
 bookKey:null,
 book:null,
 chapter:null,
-meta:null
+meta:null,
+metaCache:{}
 };
 
 const booksView=document.getElementById("booksView");
@@ -181,15 +182,8 @@ booksGrid.appendChild(card);
 });
 }
 
-async function loadMeta(book){
-try{
-// info.json থেকে সব অধ্যায়ের শিরোনাম ও রেঞ্জ সংগ্রহ
-const infoData=await getJSON(`${API_BASE}info.json`);
-const bookInfo=infoData?.[book.infoKey]?.metadata;
-const sections=bookInfo?.sections;
-const sectionDetails=bookInfo?.section_details;
-
-if(sections&&typeof sections==="object"){
+function parseMetadataSections(sections,sectionDetails){
+if(!sections||typeof sections!=="object")return null;
 const formattedMeta={};
 Object.entries(sections).forEach(([num,title])=>{
 const detail=sectionDetails?.[num];
@@ -204,13 +198,37 @@ title:cleanTitle,
 hadis_range:range
 };
 });
-if(Object.keys(formattedMeta).length>0)return formattedMeta;
+return Object.keys(formattedMeta).length>0?formattedMeta:null;
 }
-throw new Error("Invalid metadata");
+
+async function loadMeta(book){
+if(state.metaCache[book.bnEdition]){
+return state.metaCache[book.bnEdition];
+}
+try{
+// ১ম চেষ্টা: বাংলা এডিশনের নিজস্ব মেটাডেটা থেকে বাংলা অধ্যায় লোড
+const bnData=await getJSON(`${API}${book.bnEdition}.min.json`).catch(()=>getJSON(`${API}${book.bnEdition}.json`));
+const bnMeta=parseMetadataSections(bnData?.metadata?.sections,bnData?.metadata?.section_details);
+if(bnMeta){
+state.metaCache[book.bnEdition]=bnMeta;
+return bnMeta;
+}
+}catch(e){
+console.warn("Bangla edition meta fallback:",e);
+}
+try{
+// ২য় চেষ্টা: info.json থেকে অধ্যায় লোড
+const infoData=await getJSON(`${API_BASE}info.json`);
+const bookInfo=infoData?.[book.infoKey]?.metadata;
+const fallbackMeta=parseMetadataSections(bookInfo?.sections,bookInfo?.section_details);
+if(fallbackMeta){
+state.metaCache[book.bnEdition]=fallbackMeta;
+return fallbackMeta;
+}
 }catch(error){
 console.warn("Meta unavailable:",error);
-return null;
 }
+return null;
 }
 
 function createFallbackChapters(book){
@@ -345,6 +363,13 @@ text+=createHadithUrl(state.bookKey,id);
 return text.trim();
 }
 
+function extractSortParts(rawId,fallbackIndex){
+const cleanStr=banglaToEnglishDigits(String(rawId)).trim();
+const matches=cleanStr.match(/\d+/g);
+if(!matches||!matches.length)return[fallbackIndex+1,-1];
+return matches.map(n=>parseInt(n,10));
+}
+
 function renderHadiths(items){
 hadithList.innerHTML="";
 if(!items||!items.length){
@@ -354,22 +379,21 @@ return;
 
 const processedHadiths=items.map((hadith,index)=>{
 const rawId=hadith.hadith_id??hadith.id??(index+1);
-const cleanStr=banglaToEnglishDigits(String(rawId)).trim();
-const parts=cleanStr.split(".");
-const mainNum=parseInt(parts[0],10)||0;
-const subNum=parts[1]!==undefined?(parseInt(parts[1],10)||0):-1;
 return{
 raw:hadith,
 id:rawId,
-mainNum:mainNum,
-subNum:subNum,
+sortParts:extractSortParts(rawId,index),
 originalIndex:index
 };
 });
 
 processedHadiths.sort((a,b)=>{
-if(a.mainNum!==b.mainNum)return a.mainNum-b.mainNum;
-if(a.subNum!==b.subNum)return a.subNum-b.subNum;
+const len=Math.max(a.sortParts.length,b.sortParts.length);
+for(let i=0;i<len;i++){
+const numA=a.sortParts[i]!==undefined?a.sortParts[i]:-1;
+const numB=b.sortParts[i]!==undefined?b.sortParts[i]:-1;
+if(numA!==numB)return numA-numB;
+}
 return a.originalIndex-b.originalIndex;
 });
 
